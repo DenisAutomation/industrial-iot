@@ -1,0 +1,50 @@
+name: telemetry-lab
+services:
+  broker:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+  simulator:
+    image: eclipse-mosquitto:2
+    entrypoint: ["/bin/sh", "/simulate.sh"]
+    volumes:
+      - ./simulate.sh:/simulate.sh:ro
+    depends_on: [broker]
+  influx:
+    image: influxdb:2.7
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: labadmin
+      DOCKER_INFLUXDB_INIT_PASSWORD: ${DB_PASSWORD:?Run python init.py}
+      DOCKER_INFLUXDB_INIT_ORG: lab
+      DOCKER_INFLUXDB_INIT_BUCKET: telemetry
+      DOCKER_INFLUXDB_INIT_RETENTION: 168h
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: ${DB_TOKEN:?Run python init.py}
+    volumes:
+      - data:/var/lib/influxdb2
+      - config:/etc/influxdb2
+  collector:
+    image: telegraf:1.34
+    depends_on: [broker, influx]
+    restart: on-failure
+    environment:
+      DB_TOKEN: ${DB_TOKEN}
+    volumes:
+      - ./telegraf.conf:/etc/telegraf/telegraf.conf:ro
+  grafana:
+    image: grafana/grafana:11.6.0
+    depends_on: [influx]
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?Run python init.py}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      DB_TOKEN: ${DB_TOKEN}
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/var/lib/lab:ro
+      - grafana:/var/lib/grafana
+volumes:
+  data:
+  config:
+  grafana:
